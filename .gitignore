@@ -1,0 +1,23 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+.neon
+.vercel
+
+# Python
+backend/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Local runtime visit data
+backend/data/visits/*.json
+backend/data/visits/*.db
+backend/data/visits/*.pdf
+backend/data/visits/*_media/
+backend/data/visits/_tmp_audio/

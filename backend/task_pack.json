@@ -1,0 +1,73 @@
+{
+  "pack_id": "asha_immunization_home_visit_v1",
+  "title": "AshChecker Immunization Home Visit",
+  "version": "1.1.0",
+  "non_clinical_disclaimer": "AshChecker is a documentation and verification assistant only. It does not provide medical advice, diagnosis, or immunization scheduling decisions. Always consult an ANM or Medical Officer for clinical questions.",
+  "workflow_states": [
+    {
+      "id": "visit_start",
+      "order": 1,
+      "label": "Visit Start",
+      "description": "Record Worker ID, Household ID, and explicit beneficiary consent."
+    },
+    {
+      "id": "card_capture",
+      "order": 2,
+      "label": "Card Capture",
+      "description": "Upload MCP immunization card photo with blur check and run Vision extraction."
+    },
+    {
+      "id": "speech_capture",
+      "order": 3,
+      "label": "Speech Capture",
+      "description": "Record conversation and run Whisper STT + LLM field extraction."
+    },
+    {
+      "id": "cross_check_confirm",
+      "order": 4,
+      "label": "Cross-Check & Confirm",
+      "description": "Compare card vs. speech; bulk-confirm exact high-confidence non-date matches and manually confirm dates or conflicts."
+    },
+    {
+      "id": "validation_run",
+      "order": 5,
+      "label": "Validation",
+      "description": "Run deterministic 12-rule consistency and date/name conflict checks."
+    },
+    {
+      "id": "escalation_check",
+      "order": 6,
+      "label": "Escalation Check",
+      "description": "Screen notes and worker queries for clinical authority boundaries."
+    },
+    {
+      "id": "dossier_signoff",
+      "order": 7,
+      "label": "Dossier Sign-Off",
+      "description": "Generate and review the final AshChecker Review Dossier (JSON + PDF)."
+    }
+  ],
+  "mandatory_fields": [
+    "child_name",
+    "dob",
+    "visit_date"
+  ],
+  "allowed_vaccines": [
+    "BCG",
+    "OPV",
+    "HepB",
+    "Pentavalent",
+    "Rotavirus",
+    "IPV",
+    "Measles-Rubella",
+    "DPT"
+  ],
+  "confidence_threshold": 0.8,
+  "fuzzy_name_threshold": 85,
+  "field_statuses": [
+    "confirmed",
+    "extracted_unconfirmed",
+    "missing",
+    "unreadable"
+  ]
+}
