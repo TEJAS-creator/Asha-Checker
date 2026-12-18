@@ -385,6 +385,29 @@ export default function App() {
     }
   };
 
+  const handleDownloadDossier = async (format) => {
+    if (!visit) return;
+    setError("");
+    try {
+      const url = format === "pdf" ? api.dossierPdfUrl(visit.visit_id) : api.dossierJsonUrl(visit.visit_id);
+      const res = await fetch(url);
+      if (!res.ok) {
+        throw new Error(`Download failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = `${visit.visit_id}_dossier.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objUrl);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F7F7F7] text-[#0A0A0A] flex flex-col max-w-2xl mx-auto border-x border-[#E5E5E5]">
       {/* Sticky Glass Header & Visit Stepper */}
@@ -1358,22 +1381,20 @@ export default function App() {
                           Dossier generated {visit.signed_off_at ? `at ${new Date(visit.signed_off_at).toLocaleString()}` : ""}.
                         </div>
                         <div className="grid grid-cols-2 gap-2.5">
-                          <a
-                            href={api.dossierJsonUrl(visit.visit_id)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="py-3 px-3 rounded-2xl bg-[#0A0A0A] text-white text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-neutral-800"
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadDossier("json")}
+                            className="py-3 px-3 rounded-2xl bg-[#0A0A0A] text-white text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-neutral-800 cursor-pointer"
                           >
                             <Download className="w-4 h-4" strokeWidth={1.5} /> JSON Dossier
-                          </a>
-                          <a
-                            href={api.dossierPdfUrl(visit.visit_id)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="py-3 px-3 rounded-2xl bg-[#0A0A0A] text-white text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-neutral-800"
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadDossier("pdf")}
+                            className="py-3 px-3 rounded-2xl bg-[#0A0A0A] text-white text-xs font-medium flex items-center justify-center gap-1.5 hover:bg-neutral-800 cursor-pointer"
                           >
                             <Download className="w-4 h-4" strokeWidth={1.5} /> PDF Dossier
-                          </a>
+                          </button>
                         </div>
                       </div>
                     )}
