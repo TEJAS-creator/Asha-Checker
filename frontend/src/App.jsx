@@ -842,7 +842,9 @@ export default function App() {
                                 <div className="flex items-center justify-between px-1 text-[10px]">
                                   <span
                                     className={`font-medium ${
-                                      ccItem.can_bulk_confirm
+                                      ccItem.cross_check_status === "conflict_resolved"
+                                        ? "text-emerald-700"
+                                        : ccItem.can_bulk_confirm
                                         ? "text-[#0A0A0A]"
                                         : ccItem.cross_check_status === "conflict"
                                         ? "text-rose-700"

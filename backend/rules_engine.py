@@ -543,8 +543,12 @@ def cross_check_card_vs_speech(
         effective_conf = min(c_conf, s_conf) if (has_card and has_speech) else f_conf
 
         if f_status == "confirmed":
-            cc_status = "confirmed"
-            label = "Confirmed"
+            if is_conflict:
+                cc_status = "conflict_resolved"
+                label = "Conflict Resolved"
+            else:
+                cc_status = "confirmed"
+                label = "Confirmed"
             can_bulk_confirm = False
             requires_manual = False
         elif is_conflict:

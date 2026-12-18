@@ -440,6 +440,9 @@ def update_fields(visit_id: str, req: UpdateFieldsRequest) -> dict[str, Any]:
         visit["vaccines"] = req.vaccines
         _append_audit(visit, "vaccines_updated", f"Updated {len(req.vaccines)} vaccine entries")
 
+    if visit.get("cross_check_report") is not None:
+        visit["cross_check_report"] = cross_check_card_vs_speech(visit)
+
     return _save_visit(visit)
 
 
