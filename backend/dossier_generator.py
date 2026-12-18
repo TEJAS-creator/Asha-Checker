@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -19,6 +21,74 @@ NON_CLINICAL_DISCLAIMER = (
     "immunization eligibility decisions. All clinical questions and flagged escalations must "
     "be reviewed by a qualified ANM or Medical Officer."
 )
+
+# Minimal Devanagari -> Latin transliteration map so Hindi/code-mixed spans render cleanly in PDF
+_DEVANAGARI_MAP: dict[str, str] = {
+    "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ऋ": "ri",
+    "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "अं": "am", "अः": "ah",
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng",
+    "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny",
+    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh", "ष": "sh", "स": "s", "ह": "h",
+    "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f",
+    "ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "ृ": "ri",
+    "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ं": "n", "ः": "h", "ँ": "n",
+    "्": "", "।": ".", "॥": ".",
+    "०": "0", "१": "1", "२": "2", "३": "3", "४": "4",
+    "५": "5", "६": "6", "७": "7", "८": "8", "९": "9",
+}
+
+
+def _transliterate_indic(text: str) -> str:
+    """Convert Devanagari and other non-Latin-1 characters so ReportLab Helvetica never draws black boxes."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        # Check 2-char nukta combinations first
+        if i + 1 < n and text[i : i + 2] in _DEVANAGARI_MAP:
+            out.append(_DEVANAGARI_MAP[text[i : i + 2]])
+            i += 2
+            continue
+        if ch in _DEVANAGARI_MAP:
+            mapped = _DEVANAGARI_MAP[ch]
+            # Add inherent 'a' after Devanagari consonant if next char is not a matra/virama
+            if "\u0915" <= ch <= "\u0939":
+                nxt = text[i + 1] if i + 1 < n else ""
+                if nxt and ("\u093e" <= nxt <= "\u094d" or nxt in {"\u0902", "\u0903", "\u0901"}):
+                    out.append(mapped)
+                elif nxt and "\u0915" <= nxt <= "\u0939":
+                    out.append(mapped + "a")
+                else:
+                    out.append(mapped)
+            else:
+                out.append(mapped)
+            i += 1
+            continue
+        # Normalize accented Latin or fallback to ASCII if outside Latin-1
+        try:
+            ch.encode("latin-1")
+            out.append(ch)
+        except UnicodeEncodeError:
+            norm = unicodedata.normalize("NFKD", ch).encode("ascii", "ignore").decode("ascii")
+            if norm:
+                out.append(norm)
+        i += 1
+    return "".join(out)
+
+
+def _pdf_text(val: Any) -> str:
+    """Return XML-escaped, Latin-1-safe string for ReportLab Paragraph."""
+    if val is None:
+        return "—"
+    s = str(val)
+    # Preserve em-dash by converting to ASCII hyphen if needed, or keep Latin-1
+    s = s.replace("—", "-").replace("•", "-")
+    s = _transliterate_indic(s)
+    return xml_escape(s)
 
 
 def _build_extracted_rows(visit: dict[str, Any]) -> list[dict[str, Any]]:
@@ -208,14 +278,14 @@ def generate_dossier(visit: dict[str, Any], output_dir: str | Path) -> dict[str,
     story.append(Paragraph("AshChecker Review Dossier", title_style))
     hdr = payload["header"]
     header_text = (
-        f"<b>Visit ID:</b> {hdr.get('visit_id')} &nbsp;|&nbsp; "
-        f"<b>Visit Date:</b> {hdr.get('visit_date') or '—'} &nbsp;|&nbsp; "
-        f"<b>Child:</b> {hdr.get('child_name') or '—'} &nbsp;|&nbsp; "
-        f"<b>DOB:</b> {hdr.get('dob') or '—'}<br/>"
-        f"<b>ASHA ID:</b> {payload.get('asha_id')} &nbsp;|&nbsp; "
-        f"<b>Household:</b> {hdr.get('household_id') or '—'} &nbsp;|&nbsp; "
-        f"<b>Language:</b> {hdr.get('language') or '—'}<br/>"
-        f"<b>Generated:</b> {payload.get('generated_at')} &nbsp;|&nbsp; "
+        f"<b>Visit ID:</b> {_pdf_text(hdr.get('visit_id'))} &nbsp;|&nbsp; "
+        f"<b>Visit Date:</b> {_pdf_text(hdr.get('visit_date') or '-')} &nbsp;|&nbsp; "
+        f"<b>Child:</b> {_pdf_text(hdr.get('child_name') or '-')} &nbsp;|&nbsp; "
+        f"<b>DOB:</b> {_pdf_text(hdr.get('dob') or '-')}<br/>"
+        f"<b>ASHA ID:</b> {_pdf_text(payload.get('asha_id'))} &nbsp;|&nbsp; "
+        f"<b>Household:</b> {_pdf_text(hdr.get('household_id') or '-')} &nbsp;|&nbsp; "
+        f"<b>Language:</b> {_pdf_text(hdr.get('language') or '-')}<br/>"
+        f"<b>Generated:</b> {_pdf_text(payload.get('generated_at'))} &nbsp;|&nbsp; "
         f"<b>Signed Off:</b> {'Yes' if hdr.get('signed_off') else 'No'}"
     )
     story.append(Paragraph(header_text, body_style))
@@ -227,12 +297,12 @@ def generate_dossier(visit: dict[str, Any], output_dir: str | Path) -> dict[str,
     for row in payload["extracted_fields"]:
         ef_data.append(
             [
-                Paragraph(str(row["field"]), body_style),
-                Paragraph(str(row["value"]), body_style),
-                Paragraph(str(row["source"]), body_style),
-                Paragraph(str(row["evidence_link"]), body_style),
-                str(row["confidence"]),
-                str(row["status"]),
+                Paragraph(_pdf_text(row["field"]), body_style),
+                Paragraph(_pdf_text(row["value"]), body_style),
+                Paragraph(_pdf_text(row["source"]), body_style),
+                Paragraph(_pdf_text(row["evidence_link"]), body_style),
+                _pdf_text(row["confidence"]),
+                _pdf_text(row["status"]),
             ]
         )
     ef_table = Table(ef_data, colWidths=[34 * mm, 32 * mm, 24 * mm, 38 * mm, 14 * mm, 34 * mm])
@@ -265,10 +335,10 @@ def generate_dossier(visit: dict[str, Any], output_dir: str | Path) -> dict[str,
         for c in vr["conflicts"]:
             c_data.append(
                 [
-                    Paragraph(str(c.get("field")), body_style),
-                    Paragraph(str(c.get("card_value") or "—"), body_style),
-                    Paragraph(str(c.get("spoken_value") or "—"), body_style),
-                    Paragraph(str(c.get("message")), body_style),
+                    Paragraph(_pdf_text(c.get("field")), body_style),
+                    Paragraph(_pdf_text(c.get("card_value") or "-"), body_style),
+                    Paragraph(_pdf_text(c.get("spoken_value") or "-"), body_style),
+                    Paragraph(_pdf_text(c.get("message")), body_style),
                 ]
             )
         c_table = Table(c_data, colWidths=[28 * mm, 38 * mm, 38 * mm, 72 * mm])
@@ -294,7 +364,7 @@ def generate_dossier(visit: dict[str, Any], output_dir: str | Path) -> dict[str,
         for iss in payload["unresolved_issues"]:
             story.append(
                 Paragraph(
-                    f"• [{iss.get('severity', '').upper()}] (Rule {iss.get('rule_number')}) {iss.get('message')}",
+                    f"- [{_pdf_text(str(iss.get('severity', '')).upper())}] (Rule {_pdf_text(iss.get('rule_number'))}) {_pdf_text(iss.get('message'))}",
                     body_style,
                 )
             )
@@ -307,7 +377,7 @@ def generate_dossier(visit: dict[str, Any], output_dir: str | Path) -> dict[str,
         for esc in payload["escalations"]:
             story.append(
                 Paragraph(
-                    f"• <b>{esc.get('reason') or 'Flagged'}</b> — Query: \"{esc.get('text', '')}\" | Reply: \"{esc.get('reply', '')}\"",
+                    f"- <b>{_pdf_text(esc.get('reason') or 'Flagged')}</b> - Query: \"{_pdf_text(esc.get('text', ''))}\" | Reply: \"{_pdf_text(esc.get('reply', ''))}\"",
                     body_style,
                 )
             )
@@ -320,7 +390,7 @@ def generate_dossier(visit: dict[str, Any], output_dir: str | Path) -> dict[str,
         for ev in payload["workflow_timeline"]:
             story.append(
                 Paragraph(
-                    f"• {ev.get('timestamp', '')} — <b>{ev.get('state', '')}</b>: {ev.get('note', '')}",
+                    f"- {_pdf_text(ev.get('timestamp', ''))} - <b>{_pdf_text(ev.get('state', ''))}</b>: {_pdf_text(ev.get('note', ''))}",
                     body_style,
                 )
             )
@@ -333,7 +403,7 @@ def generate_dossier(visit: dict[str, Any], output_dir: str | Path) -> dict[str,
         for entry in payload["audit_trail"]:
             story.append(
                 Paragraph(
-                    f"• #{entry.get('seq', '?')} [{entry.get('timestamp', '')}] <b>{entry.get('action', '')}</b>: {entry.get('detail', '')}",
+                    f"- #{_pdf_text(entry.get('seq', '?'))} [{_pdf_text(entry.get('timestamp', ''))}] <b>{_pdf_text(entry.get('action', ''))}</b>: {_pdf_text(entry.get('detail', ''))}",
                     body_style,
                 )
             )
