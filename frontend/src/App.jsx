@@ -11,9 +11,11 @@ import {
   History,
   Loader2,
   Mic,
+  Moon,
   Plus,
   ShieldAlert,
   Sparkles,
+  Sun,
 } from "lucide-react";
 import { api } from "./api";
 import CardCapture from "./components/CardCapture";
@@ -69,6 +71,20 @@ export default function App() {
   const [visit, setVisit] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showVoiceModal, setShowVoiceModal] = useState(false);
+  const [darkMode, setDarkMode] = useState(() =>
+    typeof document !== "undefined" && document.documentElement.classList.contains("dark")
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    try {
+      localStorage.setItem("ashchecker_theme", darkMode ? "dark" : "light");
+    } catch {
+      // ignore storage errors
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", darkMode ? "#0B0B0D" : "#0A0A0A");
+  }, [darkMode]);
 
   // Visit Start & Consent state
   const [workerId, setWorkerId] = useState("ASHA-001");
@@ -444,6 +460,19 @@ export default function App() {
                 ))}
               </select>
             </div>
+
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              className="p-2 rounded-xl bg-white/80 border border-[#E5E5E5] hover:bg-neutral-100 text-[#0A0A0A] transition"
+              title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              aria-label={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            >
+              {darkMode ? (
+                <Sun className="w-4 h-4" strokeWidth={1.5} />
+              ) : (
+                <Moon className="w-4 h-4" strokeWidth={1.5} />
+              )}
+            </button>
 
             <button
               onClick={() => setShowHistory((v) => !v)}
