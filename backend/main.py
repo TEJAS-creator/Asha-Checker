@@ -57,41 +57,58 @@ def _use_postgres() -> bool:
     return bool(os.getenv("DATABASE_URL")) and DB_PATH == DEFAULT_DB_PATH
 
 
+_PG_CONN = None
+
+
 def _pg_connect():
+    global _PG_CONN
     import psycopg
 
-    return psycopg.connect(os.environ["DATABASE_URL"])
+    if _PG_CONN is not None and not _PG_CONN.closed:
+        try:
+            with _PG_CONN.cursor() as cur:
+                cur.execute("SELECT 1")
+            return _PG_CONN
+        except Exception:
+            try:
+                _PG_CONN.close()
+            except Exception:
+                pass
+            _PG_CONN = None
+
+    _PG_CONN = psycopg.connect(os.environ["DATABASE_URL"])
+    return _PG_CONN
 
 
 def _init_db() -> None:
     if _use_postgres():
-        with _pg_connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS visits (
-                        visit_id TEXT PRIMARY KEY,
-                        asha_id TEXT,
-                        current_state TEXT,
-                        created_at TEXT,
-                        updated_at TEXT,
-                        signed_off BOOLEAN DEFAULT FALSE,
-                        data JSONB NOT NULL
-                    )
-                    """
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS visits (
+                    visit_id TEXT PRIMARY KEY,
+                    asha_id TEXT,
+                    current_state TEXT,
+                    created_at TEXT,
+                    updated_at TEXT,
+                    signed_off BOOLEAN DEFAULT FALSE,
+                    data JSONB NOT NULL
                 )
-                cur.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS visit_media (
-                        visit_id TEXT NOT NULL,
-                        media_key TEXT NOT NULL,
-                        content_type TEXT,
-                        data_b64 TEXT NOT NULL,
-                        PRIMARY KEY (visit_id, media_key)
-                    )
-                    """
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS visit_media (
+                    visit_id TEXT NOT NULL,
+                    media_key TEXT NOT NULL,
+                    content_type TEXT,
+                    data_b64 TEXT NOT NULL,
+                    PRIMARY KEY (visit_id, media_key)
                 )
-            conn.commit()
+                """
+            )
+        conn.commit()
         return
 
     with sqlite3.connect(DB_PATH) as conn:
@@ -154,30 +171,30 @@ def _save_visit(visit: dict[str, Any]) -> dict[str, Any]:
     visit["updated_at"] = _now_iso()
     if _use_postgres():
         payload_str = json.dumps(visit, ensure_ascii=False)
-        with _pg_connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO visits (visit_id, asha_id, current_state, created_at, updated_at, signed_off, data)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
-                    ON CONFLICT(visit_id) DO UPDATE SET
-                        asha_id=EXCLUDED.asha_id,
-                        current_state=EXCLUDED.current_state,
-                        updated_at=EXCLUDED.updated_at,
-                        signed_off=EXCLUDED.signed_off,
-                        data=EXCLUDED.data
-                    """,
-                    (
-                        visit["visit_id"],
-                        visit.get("asha_id"),
-                        visit.get("current_state"),
-                        visit.get("created_at"),
-                        visit.get("updated_at"),
-                        bool(visit.get("signed_off")),
-                        payload_str,
-                    ),
-                )
-            conn.commit()
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO visits (visit_id, asha_id, current_state, created_at, updated_at, signed_off, data)
+                VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb)
+                ON CONFLICT(visit_id) DO UPDATE SET
+                    asha_id=EXCLUDED.asha_id,
+                    current_state=EXCLUDED.current_state,
+                    updated_at=EXCLUDED.updated_at,
+                    signed_off=EXCLUDED.signed_off,
+                    data=EXCLUDED.data
+                """,
+                (
+                    visit["visit_id"],
+                    visit.get("asha_id"),
+                    visit.get("current_state"),
+                    visit.get("created_at"),
+                    visit.get("updated_at"),
+                    bool(visit.get("signed_off")),
+                    payload_str,
+                ),
+            )
+        conn.commit()
         return visit
 
     _visit_json_path(visit["visit_id"]).write_text(
@@ -209,10 +226,10 @@ def _save_visit(visit: dict[str, Any]) -> dict[str, Any]:
 
 def _load_visit(visit_id: str) -> dict[str, Any]:
     if _use_postgres():
-        with _pg_connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM visits WHERE visit_id = %s", (visit_id,))
-                row = cur.fetchone()
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute("SELECT data FROM visits WHERE visit_id = %s", (visit_id,))
+            row = cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail=f"Visit '{visit_id}' not found.")
         return row[0] if isinstance(row[0], dict) else json.loads(row[0])
@@ -305,12 +322,12 @@ def get_task_pack() -> dict[str, Any]:
 @app.get("/api/visits")
 def list_visits() -> dict[str, Any]:
     if _use_postgres():
-        with _pg_connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT visit_id, asha_id, current_state, created_at, updated_at, signed_off FROM visits ORDER BY updated_at DESC"
-                )
-                rows = cur.fetchall()
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT visit_id, asha_id, current_state, created_at, updated_at, signed_off FROM visits ORDER BY updated_at DESC"
+            )
+            rows = cur.fetchall()
         return {
             "visits": [
                 {
@@ -580,19 +597,19 @@ async def extract_visit_card(visit_id: str, file: UploadFile = File(...)) -> dic
     if _use_postgres():
         ctype = file.content_type or mimetypes.guess_type(str(image_path))[0] or "image/jpeg"
         b64 = base64.b64encode(raw_bytes).decode("ascii")
-        with _pg_connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO visit_media (visit_id, media_key, content_type, data_b64)
-                    VALUES (%s, 'card_image', %s, %s)
-                    ON CONFLICT(visit_id, media_key) DO UPDATE SET
-                        content_type=EXCLUDED.content_type,
-                        data_b64=EXCLUDED.data_b64
-                    """,
-                    (visit_id, ctype, b64),
-                )
-            conn.commit()
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO visit_media (visit_id, media_key, content_type, data_b64)
+                VALUES (%s, 'card_image', %s, %s)
+                ON CONFLICT(visit_id, media_key) DO UPDATE SET
+                    content_type=EXCLUDED.content_type,
+                    data_b64=EXCLUDED.data_b64
+                """,
+                (visit_id, ctype, b64),
+            )
+        conn.commit()
 
     try:
         card_result = extract_card_vision(image_path)
@@ -631,13 +648,13 @@ def get_card_image(visit_id: str) -> Response:
     if img_path and Path(img_path).exists():
         return FileResponse(img_path)
     if _use_postgres():
-        with _pg_connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT content_type, data_b64 FROM visit_media WHERE visit_id = %s AND media_key = 'card_image'",
-                    (visit_id,),
-                )
-                row = cur.fetchone()
+        conn = _pg_connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT content_type, data_b64 FROM visit_media WHERE visit_id = %s AND media_key = 'card_image'",
+                (visit_id,),
+            )
+            row = cur.fetchone()
         if row:
             return Response(content=base64.b64decode(row[1]), media_type=row[0] or "image/jpeg")
     raise HTTPException(status_code=404, detail="No card image uploaded for this visit.")

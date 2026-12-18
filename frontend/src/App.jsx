@@ -196,7 +196,6 @@ export default function App() {
         if (valRes.visit) updated = valRes.visit;
       }
       setVisit(updated);
-      await refreshVisitList();
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
       setError(e.message);
@@ -475,7 +474,13 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => setShowHistory((v) => !v)}
+              onClick={() => {
+                setShowHistory((v) => {
+                  const next = !v;
+                  if (next) refreshVisitList().catch(() => {});
+                  return next;
+                });
+              }}
               className="p-2 rounded-xl bg-white/80 border border-[#E5E5E5] hover:bg-neutral-100 text-[#0A0A0A] transition"
               title="Visit History"
             >
